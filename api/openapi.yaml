@@ -1162,7 +1162,9 @@ paths:
         Owner only. The body is the file itself (at most 10 MB). The server goes by the file's content, not
         the Content-Type: only JPEG, PNG and PDF are taken. Sending the same file again returns the stored
         document, so a retry is safe. A new document of a kind replaces the earlier ones of that kind (except
-        `other`). Files are encrypted before storage. 503 `documents_unavailable` when storage isn't set up.
+        `other`). Files are scanned for malware (ClamAV) and encrypted before storage. 422 `file_rejected`
+        when the scanner finds something (the file isn't kept). 503 `documents_unavailable` when storage isn't
+        set up or the scanner isn't answering.
       operationId: uploadMerchantDocument
       parameters:
         - { $ref: '#/components/parameters/Id' }

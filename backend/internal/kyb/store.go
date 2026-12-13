@@ -124,9 +124,6 @@ func (s *Sealer) Open(keyID, objectKey string, blob []byte) ([]byte, error) {
 	return aead.Open(nil, blob[:aead.NonceSize()], blob[aead.NonceSize():], []byte(objectKey))
 }
 
-// FromEnv builds the document service from S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION,
-// S3_INSECURE ("true" for plain HTTP, dev only) and DOCS_KEYS (see ParseKeys). Without S3_ENDPOINT it
-// returns nil: documents are switched off.
 // S3FromEnv reaches the object store named by the S3_* settings, using the bucket in bucketVar (or
 // defaultBucket). It returns nil when S3_ENDPOINT isn't set. Product photos use it with their own bucket.
 func S3FromEnv(ctx context.Context, getenv func(string) string, bucketVar, defaultBucket string) (*S3, error) {
@@ -151,6 +148,9 @@ func S3FromEnv(ctx context.Context, getenv func(string) string, bucketVar, defau
 	return store, nil
 }
 
+// FromEnv builds the document service from S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION,
+// S3_INSECURE ("true" for plain HTTP, dev only), DOCS_KEYS (see ParseKeys) and CLAMAV_ADDR (clamd's
+// host:port, required unless APP_ENV=dev). Without S3_ENDPOINT it returns nil: documents are switched off.
 func FromEnv(ctx context.Context, pool *pgxpool.Pool, getenv func(string) string) (*Service, error) {
 	env := func(k string) string { return strings.TrimSpace(getenv(k)) }
 	if env("S3_ENDPOINT") == "" {
@@ -175,5 +175,12 @@ func FromEnv(ctx context.Context, pool *pgxpool.Pool, getenv func(string) string
 			return nil, fmt.Errorf("document storage: %w", err)
 		}
 	}
-	return &Service{Pool: pool, Store: store, Sealer: sealer}, nil
+	svc := &Service{Pool: pool, Store: store, Sealer: sealer}
+	switch {
+	case env("CLAMAV_ADDR") != "":
+		svc.Scanner = &ClamAV{Addr: env("CLAMAV_ADDR")}
+	case env("APP_ENV") != "dev":
+		return nil, errors.New("CLAMAV_ADDR is required when S3_ENDPOINT is set: documents are scanned for malware before staff open them")
+	}
+	return svc, nil
 }

@@ -76,7 +76,7 @@
     <div class="req-head">
       <strong>{{dockind .Kind}}</strong>
       <span class="pill {{pill .Status}}">{{label .Status}}</span>
-      <span class="muted">{{when .UploadedAt}} · {{size .Size}}</span>
+      <span class="muted">{{when .UploadedAt}} · {{size .Size}} · {{if eq .ScanResult "clean"}}malware scan passed{{else}}not scanned for malware{{end}}</span>
       {{if ne .Status "replaced"}}<a href="/ops/documents/{{.ID}}" target="_blank" rel="noopener noreferrer">Open{{if eq .ContentType "application/pdf"}} (PDF download){{end}}</a>{{end}}
     </div>
     {{if .ReviewNote}}<p class="quote">{{.ReviewNote}}</p>{{end}}

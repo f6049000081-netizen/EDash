@@ -1,10 +1,14 @@
-// Package kybtest has an in-memory document store, for tests only.
+// Package kybtest has an in-memory document store and a stand-in malware scanner, for tests only.
 package kybtest
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"sync"
+
+	"superapp/backend/internal/kyb"
 )
 
 type MemStore struct {
@@ -46,4 +50,33 @@ func Photo(seed string) []byte {
 		b = append(b, byte(len(b)))
 	}
 	return b
+}
+
+// EICAR is the standard antivirus test file: harmless, and every scanner reports it.
+const EICAR = `X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`
+
+// Scanner stands in for ClamAV: it finds EICAR anywhere in a file, and fails while Down is set.
+type Scanner struct {
+	mu    sync.Mutex
+	Down  bool
+	Scans int
+}
+
+func (s *Scanner) Scan(_ context.Context, data []byte) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Scans++
+	if s.Down {
+		return "", fmt.Errorf("%w: test scanner is down", kyb.ErrScanUnavailable)
+	}
+	if bytes.Contains(data, []byte(EICAR)) {
+		return "Eicar-Test-Signature", nil
+	}
+	return "", nil
+}
+
+func (s *Scanner) SetDown(down bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Down = down
 }

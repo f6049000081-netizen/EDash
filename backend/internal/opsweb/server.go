@@ -514,6 +514,14 @@ func (s *Server) documentFile(w http.ResponseWriter, r *http.Request, sess *ops.
 	case errors.Is(err, kyb.ErrNotFound):
 		http.NotFound(w, r)
 		return
+	case errors.Is(err, kyb.ErrInfected):
+		http.Error(w, "The malware scanner found something in this file, so it won't be opened. "+
+			"Reject the document and ask the owner for a new photo, and tell the security team.", http.StatusUnprocessableEntity)
+		return
+	case errors.Is(err, kyb.ErrScanUnavailable):
+		http.Error(w, "The malware scanner isn't answering, and documents are opened only after a scan. Try again shortly.",
+			http.StatusServiceUnavailable)
+		return
 	case err != nil:
 		s.serverError(w, r, err)
 		return

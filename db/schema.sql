@@ -504,7 +504,11 @@ CREATE TABLE merchant.documents (
     reviewed_by     UUID,                       -- admin.staff (defined later)
     reviewed_at     TIMESTAMPTZ,
     review_note     TEXT,                       -- why it was rejected (shown to the owner)
-    CHECK (status NOT IN ('accepted', 'rejected') OR reviewed_by IS NOT NULL)
+    -- Malware scan at upload (ClamAV). Infected files are never stored; 'unscanned' only without a scanner (dev).
+    scan_result     TEXT NOT NULL DEFAULT 'unscanned' CHECK (scan_result IN ('clean', 'unscanned')),
+    scanned_at      TIMESTAMPTZ,
+    CHECK (status NOT IN ('accepted', 'rejected') OR reviewed_by IS NOT NULL),
+    CHECK ((scan_result = 'clean') = (scanned_at IS NOT NULL))
 );
 
 CREATE INDEX documents_merchant ON merchant.documents (merchant_id, kind, uploaded_at DESC);

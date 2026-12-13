@@ -97,6 +97,12 @@ func (s *Server) failDocuments(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &v):
 		platform.WriteProblem(w, platform.NewProblem(http.StatusUnprocessableEntity, "validation_failed", "Check the document", v.Msg))
+	case errors.Is(err, kyb.ErrInfected):
+		platform.WriteProblem(w, platform.NewProblem(http.StatusUnprocessableEntity, "file_rejected", "File not accepted",
+			"This file can't be accepted. Take a new photo of the document with the camera and send that."))
+	case errors.Is(err, kyb.ErrScanUnavailable):
+		platform.WriteProblem(w, platform.NewProblem(http.StatusServiceUnavailable, "documents_unavailable",
+			"Documents can't be sent right now", "Try again in a few minutes."))
 	case errors.Is(err, kyb.ErrNotFound):
 		platform.WriteProblem(w, platform.NewProblem(http.StatusNotFound, "not_found", "Not found", ""))
 	case errors.Is(err, kyb.ErrForbidden):

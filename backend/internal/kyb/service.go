@@ -1,6 +1,7 @@
 // Package kyb keeps the documents a business sends to be verified (know your business): its TIN
 // certificate, trade licence and the owner's ID. Owners upload them from the app; operations staff open
-// and decide them in the console. Files are checked by their content, encrypted, and kept in object storage.
+// and decide them in the console. Files are checked by their content, scanned for malware, encrypted,
+// and kept in object storage.
 package kyb
 
 import (
@@ -9,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -54,6 +56,8 @@ type Document struct {
 	UploadedAt  time.Time
 	ReviewedAt  *time.Time
 	ReviewNote  string
+	ScanResult  string // clean, or unscanned when no scanner was set (development)
+	ScannedAt   *time.Time
 	objectKey   string
 	keyID       string
 }
@@ -62,7 +66,18 @@ type Service struct {
 	Pool   *pgxpool.Pool
 	Store  Store
 	Sealer *Sealer
-	Now    func() time.Time
+	// Scanner checks every upload and every opening for malware. Nil only in development (FromEnv
+	// requires CLAMAV_ADDR otherwise): files are then kept as "unscanned".
+	Scanner Scanner
+	Log     *slog.Logger
+	Now     func() time.Time
+}
+
+func (s *Service) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
 }
 
 func (s *Service) now() time.Time {
@@ -87,12 +102,12 @@ func Sniff(b []byte) string {
 }
 
 const docCols = `id, merchant_id, kind, content_type, size_bytes, sha256, status, uploaded_at, reviewed_at,
-	COALESCE(review_note, ''), object_key, key_id`
+	COALESCE(review_note, ''), scan_result, scanned_at, object_key, key_id`
 
 func scanDoc(row pgx.Row) (*Document, error) {
 	d := &Document{}
 	err := row.Scan(&d.ID, &d.MerchantID, &d.Kind, &d.ContentType, &d.Size, &d.SHA256, &d.Status, &d.UploadedAt,
-		&d.ReviewedAt, &d.ReviewNote, &d.objectKey, &d.keyID)
+		&d.ReviewedAt, &d.ReviewNote, &d.ScanResult, &d.ScannedAt, &d.objectKey, &d.keyID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -158,6 +173,22 @@ func (s *Service) Upload(ctx context.Context, user, merchant uuid.UUID, kind str
 		return nil, err
 	}
 
+	scanResult, scannedAt := "unscanned", (*time.Time)(nil)
+	if s.Scanner != nil {
+		found, err := s.Scanner.Scan(ctx, data)
+		if err != nil {
+			return nil, err
+		}
+		if found != "" {
+			// Not stored. Someone sending malware with a business application is worth a look.
+			s.log().Warn("kyb: malware in an uploaded document, refused", "merchant", merchant, "user", user,
+				"kind", kind, "found", found, "sha256", hash)
+			return nil, ErrInfected
+		}
+		t := s.now()
+		scanResult, scannedAt = "clean", &t
+	}
+
 	id := uuid.New()
 	key := "kyb/" + merchant.String() + "/" + id.String()
 	keyID, blob := s.Sealer.Seal(key, data)
@@ -186,9 +217,9 @@ func (s *Service) Upload(ctx context.Context, user, merchant uuid.UUID, kind str
 		}
 		d, err := scanDoc(tx.QueryRow(ctx, `
 			INSERT INTO merchant.documents (id, merchant_id, kind, content_type, size_bytes, sha256, object_key, key_id,
-				uploaded_by, uploaded_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+docCols,
-			id, merchant, kind, ct, len(data), hash, key, keyID, user, s.now()))
+				uploaded_by, uploaded_at, scan_result, scanned_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+docCols,
+			id, merchant, kind, ct, len(data), hash, key, keyID, user, s.now(), scanResult, scannedAt))
 		doc = d
 		return err
 	})
@@ -223,7 +254,9 @@ func (s *Service) ForMerchant(ctx context.Context, merchant uuid.UUID) ([]Docume
 		WHERE merchant_id = $1 ORDER BY (status = 'replaced'), uploaded_at DESC`, merchant))
 }
 
-// Open reads and decrypts a document for staff, and checks it is the file that was uploaded.
+// Open reads and decrypts a document for staff, and checks it is the file that was uploaded. With a
+// scanner it is scanned again first, since signatures may have arrived after the upload; a file found
+// now returns ErrInfected and stays unopened, and no answer from the scanner returns ErrScanUnavailable.
 func (s *Service) Open(ctx context.Context, id uuid.UUID) (*Document, []byte, error) {
 	d, err := scanDoc(s.Pool.QueryRow(ctx, `SELECT `+docCols+` FROM merchant.documents WHERE id = $1`, id))
 	if err != nil {
@@ -239,6 +272,17 @@ func (s *Service) Open(ctx context.Context, id uuid.UUID) (*Document, []byte, er
 	}
 	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != d.SHA256 {
 		return nil, nil, errors.New("kyb: stored file doesn't match its checksum")
+	}
+	if s.Scanner != nil {
+		found, err := s.Scanner.Scan(ctx, data)
+		if err != nil {
+			return nil, nil, err
+		}
+		if found != "" {
+			s.log().Warn("kyb: malware found in a stored document, not opened", "document", d.ID,
+				"merchant", d.MerchantID, "found", found)
+			return d, nil, ErrInfected
+		}
 	}
 	return d, data, nil
 }
