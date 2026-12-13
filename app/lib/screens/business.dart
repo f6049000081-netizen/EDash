@@ -9,6 +9,7 @@ import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/business.dart';
 import '../core/phone.dart';
+import '../core/screen_privacy.dart';
 import '../l10n/strings.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -745,7 +746,9 @@ class _QrSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final text = Theme.of(context).textTheme;
-    return SafeArea(
+    // Shops screenshot this to print or share, so screenshots are allowed while it's open.
+    return AllowScreenshots(
+      child: SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(G1.s5, 0, G1.s5, G1.s5),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -772,6 +775,7 @@ class _QrSheet extends StatelessWidget {
           ),
         ]),
       ),
+    ),
     );
   }
 }

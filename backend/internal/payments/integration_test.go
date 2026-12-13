@@ -19,6 +19,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -466,5 +467,84 @@ func TestHTTPIdempotency(t *testing.T) {
 	st, p, _ := call("/v1/payment-intents/"+big["id"].(string)+"/confirm", uuid.NewString(), map[string]any{"pin": pin})
 	if st != http.StatusPaymentRequired || p["code"] != "insufficient_funds" || p["charged"] != false {
 		t.Errorf("insufficient: %d %v", st, p)
+	}
+}
+
+// device adds a phone to [user]'s account that first signed in [ago] ago.
+func (e *env) device(user uuid.UUID, ago time.Duration) uuid.UUID {
+	e.t.Helper()
+	id := uuid.New()
+	if _, err := e.pool.Exec(e.ctx, `
+		INSERT INTO identity.devices (id, user_id, fingerprint_hash, platform, first_seen_at, last_seen_at)
+		VALUES ($1, $2, $3, 'android', $4, $4)`, id, user, id.String(), time.Now().Add(-ago)); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+func (e *env) confirmFrom(payer uuid.UUID, in *payments.Intent, device uuid.UUID) *payments.Intent {
+	e.t.Helper()
+	out, err := e.svc.ConfirmWith(e.ctx, payer, in.ID, payments.Proof{PIN: pin, DeviceID: device})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return out
+}
+
+func TestNewPhonePayingNewPeopleIsCapped(t *testing.T) {
+	e := setup(t)
+	a, friend, s1, s2 := e.user("A"), e.user("Friend"), e.user("Stranger1"), e.user("Stranger2")
+	e.fund(a, 5_000_000)
+	old := e.device(a, 30*24*time.Hour)
+	// A paid Friend from the old phone before the new one came.
+	paid := e.confirmFrom(a, e.p2p(a, friend, 1_000), old)
+	if paid.Status != payments.StatusSucceeded {
+		t.Fatalf("old phone: %s", paid.Status)
+	}
+	if _, err := e.pool.Exec(e.ctx, `UPDATE payments.intents SET completed_at = now() - interval '2 hours' WHERE id = $1`, paid.ID); err != nil {
+		t.Fatal(err)
+	}
+	fresh := e.device(a, time.Hour)
+
+	// Known people: no cap.
+	if got := e.confirmFrom(a, e.p2p(a, friend, 500_000), fresh); got.Status != payments.StatusSucceeded {
+		t.Fatalf("known payee from new phone: %s", got.Status)
+	}
+	// New people: up to ETB 1,000 in total, then held.
+	if got := e.confirmFrom(a, e.p2p(a, s1, 60_000), fresh); got.Status != payments.StatusSucceeded {
+		t.Fatalf("first new payee under cap: %s", got.Status)
+	}
+	held := e.confirmFrom(a, e.p2p(a, s2, 50_000), fresh) // 600 + 500 > 1,000
+	if held.Status != payments.StatusHeldForReview {
+		t.Fatalf("over cap: %s", held.Status)
+	}
+	var rules []string
+	if err := e.pool.QueryRow(e.ctx, `SELECT rules_hit FROM risk.decisions WHERE intent_id = $1`, held.ID).Scan(&rules); err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) != 1 || rules[0] != "NEW_DEVICE_NEW_PAYEE" {
+		t.Errorf("rules %v", rules)
+	}
+	// The old phone is not limited.
+	if got := e.confirmFrom(a, e.p2p(a, s2, 50_000), old); got.Status != payments.StatusSucceeded {
+		t.Fatalf("old phone to new payee: %s", got.Status)
+	}
+}
+
+func TestNewPhoneRuleSparesFirstPhoneAndOldPhones(t *testing.T) {
+	e := setup(t)
+	a, b, c := e.user("A"), e.user("B"), e.user("C")
+	e.fund(a, 5_000_000)
+	// A brand-new account's only phone.
+	first := e.device(a, time.Minute)
+	if got := e.confirmFrom(a, e.p2p(a, b, 500_000), first); got.Status != payments.StatusSucceeded {
+		t.Fatalf("first phone: %s", got.Status)
+	}
+	// A second phone after the window.
+	e.fund(c, 5_000_000)
+	e.device(c, 60*24*time.Hour)
+	later := e.device(c, 25*time.Hour)
+	if got := e.confirmFrom(c, e.p2p(c, b, 500_000), later); got.Status != payments.StatusSucceeded {
+		t.Fatalf("phone older than the window: %s", got.Status)
 	}
 }

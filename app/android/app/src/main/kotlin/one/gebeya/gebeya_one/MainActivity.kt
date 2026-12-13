@@ -1,10 +1,12 @@
 package one.gebeya.gebeya_one
 
 import android.os.Build
+import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
@@ -29,13 +31,35 @@ import java.security.spec.ECGenParameterSpec
  *   someone adds a fingerprint or face to the phone.
  *
  * FlutterFragmentActivity is required by BiometricPrompt.
+ *
+ * The window is FLAG_SECURE: no screenshots or screen recording, other apps can't capture it, and the
+ * recent-apps view shows a blank card instead of the balance. Screens meant to be shared (the shop's QR
+ * code) lift it for as long as they're open (channel "gebeya/screen", "setSecure").
  */
 class MainActivity : FlutterFragmentActivity() {
     private val dpopAlias = "g1_dpop"
     private val bioAlias = "g1_bio"
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gebeya/screen").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setSecure" -> {
+                    if (call.argument<Boolean>("secure") != false) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gebeya/device_keys").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {

@@ -58,6 +58,8 @@ Wallet-centred super app for Ethiopia and the diaspora. The original brief is `M
 
 26. **Afaan Oromo and Tigrinya everywhere** (2026-11-24, version 0.9.0): all 431 app texts, all 113 notification texts and the sign-in SMS in both languages, as first drafts for a native-speaker check. Tests fail if any language misses a text or a placeholder (`app/test/l10n_test.dart`, `notify/texts_test.go`) or if an SMS doesn't fit one message (`identity/otptext_test.go`). The web business console stays English and Amharic.
 
+27. **Release hardening and SIM-swap guard** (2026-12-12): release builds need the real signing key (`android/key.properties`, Gradle refuses otherwise), R8 shrinking and obfuscation, Dart `--obfuscate` (`app/build-release.sh`, HTTPS only). Screenshots are blocked app-wide (`FLAG_SECURE`) except on the shop QR sheet (`AllowScreenshots`). New risk rule `NEW_DEVICE_NEW_PAYEE`: for 24 h after a second phone signs in, its payments to payees the account didn't know before are held once over ETB 1,000.
+
 **Next on the roadmap:** nothing left that can be built without outside help. Candidates: a reconciliation and risk summary on the console's Overview page, or ledger corrections with maker-checker once real statements show what's needed. Also open: the iOS Secure Enclave side and App Attest (needs a Mac), production device-key settings (`KEY_ATTESTATION=require`, `DPOP_REQUIRED=android`, `ANDROID_SIGNER_SHA256`), and a licensed payout partner. Waiting on others: a native-speaker review of the Afaan Oromo and Tigrinya text (now complete drafts), and a Firebase project for lock-screen pushes. Telebirr go-live work is listed under "Next" in `backend/README.md`.
 
 ## Running things (Windows; Go is NOT installed, everything runs in Docker)

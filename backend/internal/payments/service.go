@@ -285,7 +285,7 @@ func (s *Service) ConfirmWith(ctx context.Context, payerID, intentID uuid.UUID, 
 		return s.failOnLimit(ctx, tx, in, err)
 	}
 
-	decision, err := s.Risk.Assess(ctx, tx, in)
+	decision, err := s.Risk.Assess(ctx, tx, in, proof.DeviceID)
 	if err != nil {
 		return nil, err
 	}

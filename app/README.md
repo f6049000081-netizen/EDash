@@ -109,7 +109,27 @@ Profile → Business opens the shop for anyone who belongs to one, or the applic
 
 ## Signing key for dev builds
 
-Debug APKs are signed with the debug keystore kept in the `g1androidhome` Docker volume (`/root/.android`). Keep that volume: a build signed with a different key can't be installed over the app already on a phone ("App not installed"), and the old app has to be uninstalled first. Release builds will need a real upload key; see `android/app/build.gradle`.
+Debug APKs are signed with the debug keystore kept in the `g1androidhome` Docker volume (`/root/.android`). Keep that volume: a build signed with a different key can't be installed over the app already on a phone ("App not installed"), and the old app has to be uninstalled first. Release builds use the real upload key (next section).
+
+## Release builds
+
+`./build-release.sh https://api.example.com` builds the Play Store bundle (`build/app/outputs/bundle/release/app-release.aab`) with:
+- **The release signing key, never the debug key.** Gradle refuses a release build without `android/key.properties` (git-ignored). Make the key once, keep it in the company secrets store with a backup, and enrol it in Play App Signing:
+  ```sh
+  keytool -genkeypair -v -keystore android/upload-keystore.jks -keyalg RSA -keysize 4096 -validity 10000 -alias upload
+  ```
+  `android/key.properties` (paths relative to `android/app/`):
+  ```
+  storeFile=../upload-keystore.jks
+  storePassword=...
+  keyAlias=upload
+  keyPassword=...
+  ```
+  Then set the server's `ANDROID_SIGNER_SHA256` to the Play app signing certificate (Play Console → App integrity), so key attestation refuses modified copies of the app.
+- **R8** shrinks and obfuscates the Kotlin side and removes unused resources (`android/app/proguard-rules.pro`), and **`--obfuscate`** renames the Dart code. Keep `build/symbols/` from each release (git-ignored, never shipped) to read crash stack traces: `flutter symbolize -i <trace> -d build/symbols/app.android-arm64.symbols`.
+- **HTTPS only:** the script refuses an `http://` API address, and the release manifest doesn't allow plain HTTP.
+
+**Screenshots are blocked** everywhere in the app (`FLAG_SECURE` in `MainActivity.kt`): no screenshots or screen recording, nothing for other apps to capture, and a blank card in the recent-apps view. The shop's QR code sheet allows them while it's open (`AllowScreenshots` in `lib/core/screen_privacy.dart`), so shops can print or share it. This applies to debug builds too, so for screenshots during development use the QR sheet or turn it off locally.
 
 ## Not done yet
 

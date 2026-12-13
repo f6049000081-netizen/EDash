@@ -5,6 +5,14 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
+// Release signing key, kept out of git (android/.gitignore): android/key.properties with storeFile,
+// storePassword, keyAlias and keyPassword. See "Release builds" in app/README.md.
+def keyProperties = new Properties()
+def keyPropertiesFile = rootProject.file("key.properties")
+if (keyPropertiesFile.exists()) {
+    keyPropertiesFile.withInputStream { keyProperties.load(it) }
+}
+
 android {
     namespace = "one.gebeya.gebeya_one"
     compileSdk = flutter.compileSdkVersion
@@ -32,11 +40,27 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        release {
+            if (keyPropertiesFile.exists()) {
+                storeFile = file(keyProperties["storeFile"])
+                storePassword = keyProperties["storePassword"]
+                keyAlias = keyProperties["keyAlias"]
+                keyPassword = keyProperties["keyPassword"]
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            // Never the debug key: anyone can sign with it, so the server couldn't tell our app from a
+            // modified one (ANDROID_SIGNER_SHA256 checks the signer in key attestation).
+            signingConfig = signingConfigs.release
+            // R8 shrinks and obfuscates the Kotlin/Java side and drops unused resources. The Dart side
+            // is obfuscated by `flutter build --obfuscate` (build-release.sh).
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 }
@@ -47,4 +71,11 @@ flutter {
 
 dependencies {
     implementation "androidx.biometric:biometric:1.1.0" // BiometricPrompt with a keystore signature
+}
+
+// Refuse to build a release without the real key, rather than produce an unsigned or debug-signed app.
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.name.toLowerCase().contains("release") } && !keyPropertiesFile.exists()) {
+        throw new GradleException("Release builds need android/key.properties with the release signing key (see app/README.md).")
+    }
 }

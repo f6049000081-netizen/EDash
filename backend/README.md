@@ -54,6 +54,8 @@ internal/httpapi/     routes and JSON mapping
 
 **SIM-swap guard.** Anyone who takes over a phone number can receive the reset code. So for 24 hours after a PIN reset, every outgoing payment is held for review (`RECENT_PIN_RESET` in the risk rules) instead of executing.
 
+**New-phone guard** (`NEW_DEVICE_NEW_PAYEE`). The other SIM-swap case: the attacker takes the number and already knows the PIN (phished or watched), so no reset is needed. For 24 hours after a phone first signs in to an account that already had another phone, payments from that phone to people and shops the account hadn't paid, or been paid by, before the phone appeared are held for review once together they go over ETB 1,000 (any amount in other currencies). Paying people the account already knows works as usual, older phones aren't affected, and a brand-new account's first phone isn't either. A held payment opens a risk case like any other, and the real owner has already had the "new device" alert. Settings: `NewDeviceWindow` and `NewDeviceNewPayeeMax` in `payments.DefaultRules`. Reinstalling the app counts as a new phone.
+
 ## How a payment works
 
 1. **Create the intent.** `POST /v1/payment-intents` checks the payee and amount and returns the confirm screen data. No money moves at this step.
@@ -515,6 +517,7 @@ curl -X POST localhost:8080/v1/auth/otp/verify -H 'Content-Type: application/jso
   - Ledger corrections for reconciliation exceptions that need one (maker-checker), once real statements show what's needed.
 - **Production device-key settings:** once phones run app 0.7.0, set `KEY_ATTESTATION=require`, `DPOP_REQUIRED=android` and `ANDROID_SIGNER_SHA256` (the Play app signing certificate).
 - **iPhone:** the Secure Enclave keys and App Attest, then `DPOP_REQUIRED=android,ios`.
+- **SIM swap, next steps:** a new phone on an existing account could also confirm with the old phone or a KYC selfie, and the telecoms' SIM-swap date check (if Ethio Telecom or Safaricom offer one) could feed `NEW_DEVICE_NEW_PAYEE`.
 - **Risk use of device signals:** for example, review payments from phones whose boot isn't verified or whose patch level is very old.
 - **Payout partner:** connect a licensed payout rail (telebirr B2C, EthSwitch) once credentials exist, and add reversing failed payouts to the operations console.
 - **Operations console:** connect the company identity provider with hardware-key MFA; refunds for held top-ups through the partner; an AML compliance view for escalated cases; risk cases for merchants.

@@ -19,6 +19,7 @@ var RuleText = map[string]string{
 	"AMOUNT_ABOVE_REVIEW_THRESHOLD": "Payment above the review threshold",
 	"P2P_VELOCITY":                  "Many payments in a short time",
 	"RECENT_PIN_RESET":              "Payment within 24 hours of a PIN reset",
+	"NEW_DEVICE_NEW_PAYEE":          "New phone paying new recipients within 24 hours of signing in (possible SIM swap)",
 	"TOPUP_DUPLICATE_PARTNER_REF":   "Top-up reused a partner payment reference",
 	"TOPUP_LIMIT_EXCEEDED":          "Top-up would go over the wallet's balance limit",
 	"TOPUP_AMOUNT_MISMATCH":         "Top-up amount didn't match what was paid",
